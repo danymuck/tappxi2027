@@ -974,6 +974,12 @@ async function iniciarBanco(boton) {
     enlace.href = r.url;
     enlace.hidden = false;
     boton.hidden = true;
+    // Cada enlace vale una sola vez: al abrirlo se retira y vuelve el botón
+    enlace.onclick = () => setTimeout(() => {
+      enlace.hidden = true;
+      enlace.removeAttribute('href');
+      boton.hidden = false;
+    }, 500);
   } catch (e) {
     if (e.message === 'clave') return;
     mensajeBanco(e.message);
