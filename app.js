@@ -64,7 +64,8 @@ const ICONO = {
   rayo: '<path d="M13 3L5 14h6l-1 7 9-12h-6z"/>',
   calendario: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   coche: '<path d="M5 17v-5l2-5h10l2 5v5zM5 12h14M10 4h4M7 17v2M17 17v2"/>',
-  papelera: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'
+  papelera: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  lupa: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'
 };
 
 let relojAviso;
@@ -649,7 +650,7 @@ async function leerFoto(imagen) {
   }
   if (turno !== E.turno) return;
   if (!r.ok) return resultadoEscaner('No se pudo leer', r.error);
-  revisarTicket(r.datos);
+  revisarTicket(r.datos, imagen);
 }
 
 function resultadoEscaner(titulo, detalle) {
@@ -662,22 +663,52 @@ function resultadoEscaner(titulo, detalle) {
   </div>`);
 }
 
-function revisarTicket(d) {
+// La foto del ticket con zoom: se toca para ampliar y se arrastra para moverse
+function activarZoom() {
+  const marco = document.getElementById('foto-marco');
+  const foto = document.getElementById('foto-ticket');
+  const lupa = document.getElementById('lupa');
+  const cambiar = (x, y) => { // x, y: punto de la foto (de 0 a 1) que queda en el centro
+    const grande = marco.classList.toggle('ampliada');
+    marco.scrollLeft = grande ? foto.offsetLeft + x * foto.offsetWidth - marco.clientWidth / 2 : 0;
+    marco.scrollTop = grande ? foto.offsetTop + y * foto.offsetHeight - marco.clientHeight / 2 : 0;
+    lupa.querySelector('span').textContent = grande ? 'Reducir' : 'Ampliar';
+  };
+  foto.addEventListener('click', ev => {
+    const r = foto.getBoundingClientRect();
+    cambiar((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+  });
+  lupa.addEventListener('click', () => cambiar(0.5, 0.5));
+  // al abrirse o cerrarse el teclado, deja centrado el ticket
+  new ResizeObserver(() => {
+    if (!marco.classList.contains('ampliada')) marco.scrollTop = (marco.scrollHeight - marco.clientHeight) / 2;
+  }).observe(marco);
+}
+
+function revisarTicket(d, imagen) {
   const horas = String(d.tiempo || '').match(/(\d+)h\s*(\d+)m/);
   const campo = (id, texto, valor, extra = '') => `<label class="campo">${texto}<input id="${id}" value="${esc(valor)}" ${extra}></label>`;
-  poner(`<form class="vista amplia" id="form-ticket" autocomplete="off" novalidate>
+  poner(`<form class="vista amplia revisar" id="form-ticket" autocomplete="off" novalidate>
     ${cabeceraEscaner('Revisa el ticket')}
-    ${campo('t-fecha', 'Fecha', d.fecha, 'inputmode="numeric"')}
-    ${campo('t-importe', 'Importe (€)', String(d.importe || '').replace(/\s*€/, ''), 'inputmode="decimal"')}
+    <div class="foto">
+      <div class="foto-marco" id="foto-marco"><img id="foto-ticket" alt="Foto del ticket" src="${imagen}"></div>
+      <button type="button" class="lupa" id="lupa">${svg(ICONO.lupa, 15)}<span>Ampliar</span></button>
+    </div>
     <div class="campos2">
+      ${campo('t-fecha', 'Fecha', d.fecha, 'inputmode="numeric"')}
+      ${campo('t-importe', 'Importe (€)', String(d.importe || '').replace(/\s*€/, ''), 'inputmode="decimal"')}
+    </div>
+    <div class="campos3">
       ${campo('t-km', 'Kilómetros', d.kilometros, 'inputmode="decimal"')}
       ${campo('t-serv', 'Servicios', d.servicios, 'inputmode="numeric"')}
+      ${campo('t-tiempo', 'Tiempo (h:min)', horas ? horas[1] + ':' + dos(horas[2]) : '')}
     </div>
-    ${campo('t-tiempo', 'Tiempo (horas:minutos)', horas ? horas[1] + ':' + dos(horas[2]) : '')}
-    <div class="empuja"></div>
-    <button class="principal" type="submit">Guardar en la hoja</button>
-    <button class="secundario" type="button" data-accion="reescanear">Repetir la foto</button>
+    <div class="acciones">
+      <button class="secundario" type="button" data-accion="reescanear">Repetir foto</button>
+      <button class="principal" type="submit">Guardar en la hoja</button>
+    </div>
   </form>`);
+  activarZoom();
 
   const form = document.getElementById('form-ticket');
   form.addEventListener('submit', async ev => {

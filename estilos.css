@@ -167,6 +167,18 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #C4B5
 @keyframes giro{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.girando{animation-duration:2.4s}}
 .campos2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.campos3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+
+/* Revisar ticket: la foto ocupa todo lo que dejan libre los datos */
+.foto{position:relative;flex:1 1 0 !important;min-height:170px;border-radius:16px;overflow:hidden;border:1px solid var(--borde);background:#0B0911}
+.foto-marco{position:absolute;inset:0;display:flex;overflow:auto;overscroll-behavior:contain}
+/* si queda poco sitio (teclado abierto) la foto no encoge más: se arrastra */
+.foto-marco img{flex:none;margin:auto;max-width:100%;max-height:max(100%,430px);cursor:zoom-in}
+.foto-marco.ampliada img{width:200%;max-width:none;max-height:none;cursor:zoom-out}
+.lupa{position:absolute;right:8px;bottom:8px;height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(190,160,255,0.45);background:rgba(18,13,29,0.88);font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
+.revisar label.campo input{height:42px;padding:0 12px}
+.acciones{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px}
+.acciones .secundario,.acciones .principal{min-height:52px;padding:0 8px;font-size:15px}
 
 .aviso-caja{border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;border:1px solid rgba(251,191,36,0.45);background:rgba(251,191,36,0.10)}
 .aviso-caja strong{font-size:17px;color:#FBBF24}
