@@ -177,9 +177,20 @@ const tareaAvisa = t => !t.done && t.fecha && t.alerta && diasHasta(t) <= (t.dia
 
 const porClasificar = () => (E.datos && E.datos.pendientesBanco) || [];
 
+function avisoBanco() {
+  const b = E.datos && E.datos.banco;
+  if (!b || !b.conectado) return '';
+  const dias = diasEntre(hoy(), fecha(b.hasta));
+  if (!b.fallo && dias > 7) return '';
+  const titulo = dias < 0 ? 'El permiso del banco ha caducado'
+    : b.fallo ? 'No puedo leer el banco'
+    : 'El permiso del banco caduca ' + (dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : 'en ' + dias + ' días');
+  return `<a href="#ajustes" class="por-clasificar">${svg(ICONO.campana, 20)}<span><strong>${titulo}</strong><small>Toca para renovarlo</small></span>${svg(ICONO.adelante, 18)}</a>`;
+}
+
 function avisoCargos() {
   const n = porClasificar().length;
-  return n ? `<a href="#clasificar" class="por-clasificar">${svg(ICONO.campana, 20)}<span><strong>${n === 1 ? '1 cargo' : n + ' cargos'} por clasificar</strong><small>Toca para decir dónde va${n === 1 ? '' : 'n'}</small></span>${svg(ICONO.adelante, 18)}</a>` : '';
+  return avisoBanco() + (n ? `<a href="#clasificar" class="por-clasificar">${svg(ICONO.campana, 20)}<span><strong>${n === 1 ? '1 cargo' : n + ' cargos'} por clasificar</strong><small>Toca para decir dónde va${n === 1 ? '' : 'n'}</small></span>${svg(ICONO.adelante, 18)}</a>` : '');
 }
 
 function nav(activo) {
@@ -924,6 +935,77 @@ async function ponerTareas(lista) {
 
 /* ═════════ Ajustes ═════════ */
 
+function bloqueBanco() {
+  const b = E.datos && E.datos.banco;
+  if (!b) return '';
+  let estado = 'Sin conectar';
+  if (b.conectado) {
+    const d = fecha(b.hasta);
+    estado = diasEntre(hoy(), d) < 0 ? 'El permiso ha caducado'
+      : `Permiso hasta el ${d.getDate()} de ${MESES[d.getMonth()].toLowerCase()} de ${d.getFullYear()}${b.cuenta ? ' · cuenta ··' + esc(b.cuenta) : ''}`;
+  }
+  return `<section class="tarjeta">
+      <span class="etiqueta">Banco Sabadell</span>
+      <span class="sub">${estado}${b.fallo ? '. La última lectura falló.' : ''}</span>
+      <button class="secundario" type="button" data-accion="banco-iniciar">${b.conectado ? 'Renovar banco' : 'Conectar banco'}</button>
+      <a class="principal" id="banco-enlace" target="_blank" rel="noopener" hidden>Abrir el Sabadell</a>
+      <label class="campo">Después de autorizar, pega aquí la dirección a la que te devuelve<input id="banco-direccion" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://danymuck.github.io/?…"></label>
+      <button class="secundario" type="button" data-accion="banco-conectar">Conectar con esa dirección</button>
+      <p class="error" id="banco-mensaje" role="status"></p>
+    </section>`;
+}
+
+function mensajeBanco(texto, bien) {
+  const caja = document.getElementById('banco-mensaje');
+  if (!caja) return avisar(texto);
+  caja.className = bien ? 'centrado' : 'error';
+  caja.textContent = texto;
+}
+
+async function iniciarBanco(boton) {
+  const rotulo = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = 'Pidiendo el enlace…';
+  mensajeBanco('');
+  try {
+    const r = await llamar('bancoIniciar');
+    if (!r.ok) throw new Error(r.error);
+    const enlace = document.getElementById('banco-enlace');
+    enlace.href = r.url;
+    enlace.hidden = false;
+    boton.hidden = true;
+  } catch (e) {
+    if (e.message === 'clave') return;
+    mensajeBanco(e.message);
+  }
+  boton.disabled = false;
+  boton.textContent = rotulo;
+}
+
+async function conectarBanco(boton) {
+  const direccion = document.getElementById('banco-direccion').value.trim();
+  if (!direccion) return mensajeBanco('Pega primero la dirección');
+  const rotulo = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = 'Conectando y leyendo…';
+  mensajeBanco('');
+  try {
+    const r = await llamar('bancoAutorizar', { direccion });
+    if (!r.ok) throw new Error(r.error);
+    await actualizar();
+    pintar();
+    const l = r.lectura;
+    mensajeBanco(l.ok ? `Conectado. Gastos apuntados: ${l.apuntados}. Por clasificar: ${l.pendientes}.`
+      : 'Conectado, pero la primera lectura falló: ' + l.error, l.ok);
+    return;
+  } catch (e) {
+    if (e.message === 'clave') return;
+    mensajeBanco(e.message);
+  }
+  boton.disabled = false;
+  boton.textContent = rotulo;
+}
+
 function vAjustes() {
   const meta = objetivo();
   const cuando = E.momento ? new Date(E.momento) : null;
@@ -932,6 +1014,7 @@ function vAjustes() {
     <label class="campo">WhatsApp de Radio Taxi (con prefijo)<input id="a-wa" type="tel" inputmode="numeric" value="${esc(numeroWA())}" placeholder="34600000000"></label>
     <label class="campo">Objetivo de ingresos al mes (€)<input id="a-meta" type="text" inputmode="numeric" value="${meta ? num(meta) : ''}" placeholder="sin objetivo"></label>
     <button class="principal" type="submit">Guardar</button>
+    ${bloqueBanco()}
     <div class="empuja"></div>
     <button class="secundario" type="button" data-accion="actualizar">Actualizar datos ahora</button>
     ${cuando ? `<p class="centrado sub">Última lectura de la hoja: ${dos(cuando.getHours())}:${dos(cuando.getMinutes())}</p>` : ''}
@@ -942,6 +1025,12 @@ function vAjustes() {
     guardar(K.wa, document.getElementById('a-wa').value.replace(/\D/g, ''));
     guardar(K.objetivo, String(numeroDe(document.getElementById('a-meta').value) || ''));
     avisar('Guardado');
+  });
+  const direccion = document.getElementById('banco-direccion');
+  if (direccion) direccion.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault(); // que no guarde los ajustes
+    conectarBanco(document.querySelector('[data-accion="banco-conectar"]'));
   });
 }
 
@@ -1024,6 +1113,8 @@ document.addEventListener('click', ev => {
   else if (a === 'actualizar') actualizar().then(() => { avisar('Datos actualizados'); pintar(); }).catch(e => { if (e.message !== 'clave') avisar('No pude conectar'); });
   else if (a === 'salir') { quitar(K.clave); quitar(K.datos); E.datos = null; E.mes = null; location.hash = 'inicio'; pintar(); }
   else if (a === 'reintentar') { pantallaCarga(); refrescar().then(() => { if (E.datos) pintar(); }); }
+  else if (a === 'banco-iniciar') iniciarBanco(el);
+  else if (a === 'banco-conectar') conectarBanco(el);
   else if (a === 'sin-hoja') { ev.preventDefault(); avisar('Todavía no tengo la dirección de la hoja'); }
 });
 
