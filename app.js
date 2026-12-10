@@ -175,8 +175,16 @@ const tareaAvisa = t => !t.done && t.fecha && t.alerta && diasHasta(t) <= (t.dia
 
 /* ═════════ Piezas comunes ═════════ */
 
+const porClasificar = () => (E.datos && E.datos.pendientesBanco) || [];
+
+function avisoCargos() {
+  const n = porClasificar().length;
+  return n ? `<a href="#clasificar" class="por-clasificar">${svg(ICONO.campana, 20)}<span><strong>${n === 1 ? '1 cargo' : n + ' cargos'} por clasificar</strong><small>Toca para decir dónde va${n === 1 ? '' : 'n'}</small></span>${svg(ICONO.adelante, 18)}</a>` : '';
+}
+
 function nav(activo) {
-  const item = (id, texto, icono) => `<a href="#${id}" class="${activo === id ? 'activo' : ''}">${svg(ICONO[icono])}${texto}</a>`;
+  const chapa = (id) => (id === 'gastos' && porClasificar().length ? `<span class="chapa">${porClasificar().length}</span>` : '');
+  const item = (id, texto, icono) => `<a href="#${id}" class="${activo === id ? 'activo' : ''}">${svg(ICONO[icono])}${chapa(id)}${texto}</a>`;
   const hoja = E.datos && E.datos.hoja;
   return `<nav>
     ${item('inicio', 'Inicio', 'inicio')}
@@ -399,6 +407,7 @@ function vInicio() {
         <a href="#tareas" class="redondo" aria-label="Tareas, ${avisos} avisos">${svg(ICONO.campana)}${avisos ? `<span class="chapa">${avisos}</span>` : ''}</a>
       </div>
     </header>
+    ${avisoCargos()}
 
     <section class="destacado">
       <div class="fila" style="align-items:flex-start">
@@ -440,10 +449,13 @@ function vGastos() {
     .map(g => ({ nombre: g.categoria, valor: g.meses[m] }))
     .sort((a, b) => b.valor - a.valor);
   const max = resto.length ? resto[0].valor : 1;
+  const parte = re => E.datos.gastos.filter(g => esLuz(g) && re.test(g.categoria)).reduce((t, g) => t + (g.meses[m] || 0), 0);
+  const separadas = E.datos.gastos.some(g => /electricidad casa/i.test(g.categoria));
 
   poner(`<div class="vista">
     <header><div><div class="marca">TAPPXI</div><h1>Gastos</h1></div>
       <button class="pildora" data-accion="elegir-mes">${MESES[m]} ${anio()} ▾</button></header>
+    ${avisoCargos()}
     <section class="destacado">
       <div style="display:flex;flex-direction:column"><span class="etiqueta">Gastos de ${MESES[m].toLowerCase()}</span><span class="cifra">${eur(r.gastos)}</span></div>
       <div class="par"><div><span>Luz</span><strong>${eur2(luz)}</strong></div><div><span>Resto</span><strong>${eur2(r.gastos - luz)}</strong></div></div>
@@ -455,7 +467,8 @@ function vGastos() {
         <div><small>kWh/100 km</small><strong>—</strong></div>
         <div><small>€/100 km</small><strong>${r.km && luz ? num(luz / r.km * 100, 2) : '—'}</strong></div>
       </div>
-      <span class="sub">Casa, fuera y kWh: cuando conectemos el cargador.</span>
+      ${separadas ? `<div class="par"><div><span>En casa</span><strong>${eur2(parte(/casa/i))}</strong></div><div><span>Fuera</span><strong>${eur2(parte(/fuera/i))}</strong></div></div>` : ''}
+      <span class="sub">${separadas ? 'Los kWh' : 'Casa, fuera y kWh'}: cuando conectemos el cargador.</span>
     </section>
     <section class="tarjeta">
       <h2>Resto de gastos</h2>
@@ -463,6 +476,57 @@ function vGastos() {
         : `<div class="vacio">No hay otros gastos apuntados en ${MESES[m].toLowerCase()}</div>`}
     </section>
   </div>${nav('gastos')}`);
+}
+
+
+/* ═════════ Clasificar un cargo del banco ═════════ */
+
+function vClasificar() {
+  const lista = porClasificar();
+  const mov = lista[0];
+  if (!mov) {
+    poner(`<div class="vista amplia">${cabeceraVolver('gastos', 'Clasificar')}<div class="vacio">No queda nada por clasificar</div></div>`);
+    return;
+  }
+  const opciones = E.datos.gastos.map(g => g.categoria).filter(n => !/^combustible$/i.test(n)).concat('No es gasto');
+  const concepto = mov.concepto.replace(/\d{4}X{4,}\d{4}(\s+\d\d\.\d\d)?\s*/i, '');
+  const devolucion = mov.importe < 0;
+
+  poner(`<form class="vista amplia" id="form-clasificar">
+    ${cabeceraVolver('gastos', 'Clasificar', lista.length > 1 ? 'Quedan ' + lista.length : '')}
+    <section class="destacado">
+      <span class="etiqueta">${mayus(fechaLarga(mov.fecha))}${mov.grande ? ' · cargo grande' : devolucion ? ' · devolución' : ''}</span>
+      <span class="cifra">${eur2(Math.abs(mov.importe))}</span>
+      <span class="concepto">${esc(concepto)}</span>
+    </section>
+    <h2>¿Dónde va?</h2>
+    <div class="opciones">${opciones.map(n => `<label><input type="radio" name="cat" value="${esc(n)}" ${n === mov.sugerida ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div>
+    <label class="recordar"><input type="checkbox" id="recordar" ${mov.grande ? '' : 'checked'}>Hacer lo mismo la próxima vez</label>
+    <div class="empuja"></div>
+    <button class="principal" type="submit">Guardar</button>
+  </form>`);
+
+  const form = document.getElementById('form-clasificar');
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const elegida = form.querySelector('input[name="cat"]:checked');
+    if (!elegida) return avisar('Elige una opción');
+    const boton = form.querySelector('button[type="submit"]');
+    boton.disabled = true;
+    const turno = E.turno;
+    try {
+      const r = await llamar('clasificar', { id: mov.id, categoria: elegida.value, recordar: document.getElementById('recordar').checked });
+      if (!r.ok) throw new Error(r.error);
+      E.datos.pendientesBanco = r.pendientesBanco;
+      await actualizar();
+    } catch (e) {
+      if (e.message === 'clave') return;
+      boton.disabled = false;
+      return avisar('No se pudo guardar. Inténtalo de nuevo.');
+    }
+    avisar(elegida.value === 'No es gasto' ? 'No se ha sumado' : 'Apuntado en ' + elegida.value);
+    if (turno === E.turno) pintar();
+  });
 }
 
 
@@ -921,7 +985,7 @@ function pantallaError(detalle) {
   app.innerHTML = `<div class="vista entrada"><div class="aviso-caja" role="alert"><strong>No pude leer la hoja</strong><span>${esc(detalle)}</span></div><button class="principal" data-accion="reintentar">Reintentar</button></div>`;
 }
 
-const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes };
+const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes, clasificar: vClasificar };
 
 function pintar() {
   E.turno++;

@@ -196,3 +196,20 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #C4B5
 .entrada img{width:88px;height:88px;align-self:center;border-radius:22px}
 .entrada h1,.entrada p{text-align:center}
 .error{color:var(--baja);font-size:13px;font-weight:700;text-align:center;min-height:18px;margin:0}
+
+/* Cargos del banco por clasificar */
+.por-clasificar{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border-radius:16px;border:1px solid rgba(251,191,36,0.45);background:rgba(251,191,36,0.10);color:#FBBF24;text-decoration:none}
+.por-clasificar span{flex:1;display:flex;flex-direction:column}
+.por-clasificar strong{font-size:14.5px;color:#FBBF24}
+.por-clasificar small{font-size:12px;color:#E8DDBB}
+nav a{position:relative}
+nav a .chapa{top:-4px;right:50%;margin-right:-22px;background:#FBBF24;color:#1A1204}
+.concepto{font-size:13px;font-weight:700;color:#D9CCFF;overflow-wrap:anywhere}
+.opciones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opciones label{position:relative}
+.opciones input{position:absolute;opacity:0;width:1px;height:1px}
+.opciones span{display:flex;align-items:center;justify-content:center;text-align:center;min-height:46px;padding:4px 8px;border-radius:14px;border:1px solid var(--borde);background:rgba(255,255,255,0.05);font-size:13.5px;font-weight:700}
+.opciones input:checked+span{background:linear-gradient(100deg,#7C3AED,#9F75F8);border-color:transparent;font-weight:800}
+.opciones input:focus-visible+span{outline:2px solid #C4B5FD}
+.recordar{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:700;color:#D9D5E6}
+.recordar input{width:22px;height:22px;accent-color:#8B5CF6}
