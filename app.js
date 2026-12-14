@@ -1159,7 +1159,7 @@ function pantallaEntrada(error = '') {
   capa.hidden = true;
   app.innerHTML = `<form class="vista entrada" id="form-entrada" novalidate>
     <img src="icono-192.png" alt="">
-    <h1>TAPPXI 27</h1>
+    <h1>TAPPXI</h1>
     <p class="centrado">${window.TAPPXI_URL ? 'Escribe la contraseña de tu app' : 'La app todavía no está conectada a la hoja'}</p>
     <input type="text" name="username" value="TAPPXI" autocomplete="username" hidden>
     <label class="campo">Contraseña<input id="clave" type="password" autocomplete="current-password"></label>
