@@ -14,7 +14,7 @@ const quitar = k => { try { localStorage.removeItem(k); } catch (e) { /* modo pr
 
 const app = document.getElementById('app');
 const capa = document.getElementById('capa');
-const E = { datos: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0 };
+const E = { datos: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0, luzDias: false };
 
 
 /* ═════════ Utilidades ═════════ */
@@ -44,6 +44,7 @@ const hoy = () => { const d = new Date(); return new Date(d.getFullYear(), d.get
 const sumarDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const diasEntre = (a, b) => Math.round((b - a) / 864e5);
 const mayus = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fechaCorta = s => Number(s.slice(8, 10)) + ' ' + MES[Number(s.slice(5, 7)) - 1];
 const fechaLarga = s => { const d = fecha(s); return DIAS[d.getDay()] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); };
 
 const svg = (d, tam = 22) => `<svg aria-hidden="true" width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -451,6 +452,22 @@ function vInicio() {
 
 /* ═════════ Gastos ═════════ */
 
+// Luz del garaje por mes natural: kWh de Datadis y coste estimado (consumo + parte fija, con impuestos)
+function bloqueLuz(L, LZ, m) {
+  const ultima = LZ.ultimoDia ? fechaCorta(LZ.ultimoDia) : '';
+  const nota = L.sinLectura
+    ? `Faltan ${L.sinLectura} ${L.sinLectura === 1 ? 'día' : 'días'} por leer en Datadis${ultima ? ' (última lectura: ' + ultima + ')' : ''}; la parte fija ya cuenta.`
+    : 'Mes completo leído en Datadis.';
+  const filas = L.dias.slice().reverse().map(([d, k, e]) =>
+    `<span>${DIAS[new Date(anio(), m, d).getDay()].slice(0, 3)} ${d}</span><span class="${k === null ? 'sin' : ''}">${k === null ? 'sin lectura' : num(k, 1) + ' kWh'}</span><b>${eur2(e)}</b>`).join('');
+  return `
+      <div class="par"><div><span>Garaje</span><strong>${num(L.kwh)} kWh</strong></div><div><span>Estimado</span><strong>${eur2(L.total)}</strong></div></div>
+      <span class="sub">Consumo ${eur2(L.variable)} + parte fija ${eur2(L.fijo)}, con impuestos y a precios de Bualá. Es lo consumido en el mes; el cargo del banco (arriba) entra cuando lo cobran. ${nota}</span>
+      ${LZ.fallo ? `<span class="sub aviso-luz">No he podido leer Datadis: ${esc(LZ.fallo)}</span>` : ''}
+      <button type="button" class="enlace-luz" data-accion="luz-dias">${E.luzDias ? 'Ocultar el día a día' : 'Ver el día a día'}</button>
+      ${E.luzDias ? `<div class="luz-tabla">${filas}</div>` : ''}`;
+}
+
 function vGastos() {
   const m = E.mes;
   const r = resumen(m);
@@ -462,6 +479,9 @@ function vGastos() {
   const max = resto.length ? resto[0].valor : 1;
   const parte = re => E.datos.gastos.filter(g => esLuz(g) && re.test(g.categoria)).reduce((t, g) => t + (g.meses[m] || 0), 0);
   const separadas = E.datos.gastos.some(g => /electricidad casa/i.test(g.categoria));
+  const LZ = E.datos.luz || null;
+  const L = LZ && LZ.meses ? LZ.meses[anio() + '-' + String(m + 1).padStart(2, '0')] : null;
+  const kwh100 = L && r.km && L.kwh && !L.sinLectura ? num(L.kwh / r.km * 100, 1) : '—';
 
   poner(`<div class="vista">
     <header><div><div class="marca">TAPPXI</div><h1>Gastos</h1></div>
@@ -475,11 +495,11 @@ function vGastos() {
       <div class="fila"><h2 style="display:flex;align-items:center;gap:7px"><span style="display:flex;color:var(--claro)">${svg(ICONO.rayo, 17)}</span>Electricidad del coche</h2><strong style="font-size:18px;color:var(--claro)">${eur2(luz)}</strong></div>
       <div class="tres planas">
         <div><small>Kilómetros</small><strong>${num(r.km)}</strong></div>
-        <div><small>kWh/100 km</small><strong>—</strong></div>
+        <div><small>kWh/100 km</small><strong>${kwh100}</strong></div>
         <div><small>€/100 km</small><strong>${r.km && luz ? num(luz / r.km * 100, 2) : '—'}</strong></div>
       </div>
       ${separadas ? `<div class="par"><div><span>En casa</span><strong>${eur2(parte(/casa/i))}</strong></div><div><span>Fuera</span><strong>${eur2(parte(/fuera/i))}</strong></div></div>` : ''}
-      <span class="sub">${separadas ? 'Los kWh' : 'Casa, fuera y kWh'}: cuando conectemos el cargador.</span>
+      ${L ? bloqueLuz(L, LZ, m) : (LZ ? '' : `<span class="sub">${separadas ? 'Los kWh' : 'Casa, fuera y kWh'}: cuando conectemos el cargador.</span>`)}
     </section>
     <section class="tarjeta">
       <h2>Resto de gastos</h2>
@@ -1119,6 +1139,7 @@ document.addEventListener('click', ev => {
   else if (a === 'actualizar') actualizar().then(() => { avisar('Datos actualizados'); pintar(); }).catch(e => { if (e.message !== 'clave') avisar('No pude conectar'); });
   else if (a === 'salir') { quitar(K.clave); quitar(K.datos); E.datos = null; E.mes = null; location.hash = 'inicio'; pintar(); }
   else if (a === 'reintentar') { pantallaCarga(); refrescar().then(() => { if (E.datos) pintar(); }); }
+  else if (a === 'luz-dias') { E.luzDias = !E.luzDias; pintar(); }
   else if (a === 'banco-iniciar') iniciarBanco(el);
   else if (a === 'banco-conectar') conectarBanco(el);
   else if (a === 'sin-hoja') { ev.preventDefault(); avisar('Todavía no tengo la dirección de la hoja'); }

@@ -214,3 +214,9 @@ nav a .chapa{top:-4px;right:50%;margin-right:-22px;background:#FBBF24;color:#1A1
 .opciones input:focus-visible+span{outline:2px solid #C4B5FD}
 .recordar{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:700;color:#D9D5E6}
 .recordar input{width:22px;height:22px;accent-color:#8B5CF6}
+.enlace-luz{align-self:flex-start;background:none;border:0;color:var(--claro);font:inherit;font-size:12.5px;font-weight:700;padding:4px 0;cursor:pointer}
+.luz-tabla{display:grid;grid-template-columns:auto 1fr auto;gap:3px 14px;font-size:12.5px;max-height:260px;overflow:auto;padding-top:4px}
+.luz-tabla span{color:#D9D5E6}
+.luz-tabla .sin{color:var(--suave)}
+.luz-tabla b{font-weight:800;text-align:right}
+.aviso-luz{color:#FFB4B4}
