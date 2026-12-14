@@ -914,7 +914,7 @@ function revisarTicket(d, imagen) {
     const turno = E.turno;
     let r;
     try {
-      r = await llamar('guardarTicket', { datos });
+      r = await llamar('guardarTicket', { datos, image: imagen }); // la foto se guarda en Drive solo ahora
     } catch (e) {
       if (e.message === 'clave') return;
       boton.disabled = false;
@@ -929,6 +929,7 @@ function revisarTicket(d, imagen) {
     const notas = [];
     if (r.dia !== delTicket) notas.push('El ticket es del ' + fechaLarga(delTicket) + ' (domingo), así que va a un día libre.');
     if (r.anteriorMovidoA) notas.push('El cierre que ya había ese día ha pasado al ' + fechaLarga(r.anteriorMovidoA) + '.');
+    if (r.foto === false) notas.push('No se pudo guardar la foto en Drive; el ticket sí está guardado.');
     poner(`<div class="vista amplia">
       ${cabeceraEscaner('Guardado')}
       <section class="destacado"><span class="etiqueta">${mayus(fechaLarga(r.dia))}</span><span class="cifra">${eur2(numeroDe(datos.importe))}</span></section>
