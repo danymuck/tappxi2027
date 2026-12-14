@@ -6,15 +6,23 @@ const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 // Claves propias: las de la app actual (mismo dominio) solo se leen, nunca se cambian
-const K = { clave: 'tappxi27_clave', datos: 'tappxi27_datos', wa: 'tappxi27_wa', objetivo: 'tappxi27_objetivo' };
+const K = { clave: 'tappxi27_clave', datos: 'tappxi27_datos', wa: 'tappxi27_wa', objetivo: 'tappxi27_objetivo', otros: 'tappxi27_otros' };
 
 const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* modo privado */ } };
 const quitar = k => { try { localStorage.removeItem(k); } catch (e) { /* modo privado */ } };
 
+// Estilos de la vista de años anteriores (van aquí para no tocar estilos.css)
+document.head.insertAdjacentHTML('beforeend', `<style>
+.franja-anio{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-radius:14px;border:1px solid rgba(180,155,255,0.35);background:rgba(124,58,237,0.16);font-size:13px;font-weight:700;color:#D6CCFF}
+.meses.anios{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
+.por-clasificar[role="alert"] small+small{margin-top:2px}
+</style>`);
+
 const app = document.getElementById('app');
 const capa = document.getElementById('capa');
-const E = { datos: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0, luzDias: false };
+// datos: lo que se ve; actual: la hoja de este año; otros: años anteriores (solo consulta); verAnio: el que se está viendo
+const E = { datos: null, actual: null, otros: {}, verAnio: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0, luzDias: false };
 
 
 /* ═════════ Utilidades ═════════ */
@@ -90,7 +98,10 @@ async function llamar(accion, extra) {
   if (!json.ok && json.error === 'Clave incorrecta') {
     quitar(K.clave);
     quitar(K.datos);
-    E.datos = null;
+    quitar(K.otros);
+    E.datos = E.actual = null;
+    E.otros = {};
+    E.verAnio = null;
     pantallaEntrada('La contraseña no es correcta');
     throw new Error('clave');
   }
@@ -100,12 +111,54 @@ async function llamar(accion, extra) {
 async function actualizar() {
   const d = await llamar('datos');
   if (!d.ok) throw new Error(d.error || 'Error al leer la hoja');
-  const cambioDeAnio = E.datos && E.datos.anio !== d.anio;
-  E.datos = d;
+  const cambioDeAnio = E.actual && E.actual.anio !== d.anio;
+  E.actual = d;
   E.momento = Date.now();
   guardar(K.datos, JSON.stringify(d));
+  if (cambioDeAnio) E.verAnio = null;
+  ponerVista();
   if (E.mes === null || cambioDeAnio) { E.mes = mesInicial(); E.lunes = null; }
+  traerAnterior();
 }
+
+// Lo que se ve: este año, o uno anterior con los avisos, el banco y la luz de ahora
+function ponerVista() {
+  const otro = E.verAnio && E.otros[E.verAnio];
+  E.datos = otro ? Object.assign({}, E.actual, { anio: otro.anio, dias: otro.dias, gastos: otro.gastos, pasado: true }) : E.actual;
+}
+
+async function traerAnio(a) {
+  const r = await llamar('datosAnio', { anio: a });
+  if (!r.ok) throw new Error(r.error || 'No pude leer ' + a);
+  r.traido = Date.now();
+  E.otros[a] = r;
+  guardar(K.otros, JSON.stringify(E.otros));
+  return r;
+}
+
+// El año pasado, para comparar cada mes con el mismo del año anterior. Se trae sin esperar, como mucho cada 12 h
+function traerAnterior() {
+  const a = E.actual.anio - 1;
+  if (!(E.actual.anios || []).includes(a)) return;
+  if (E.otros[a] && Date.now() - (E.otros[a].traido || 0) < 12 * 36e5) return;
+  traerAnio(a).then(() => { if (ruta() === 'inicio' && !E.verAnio) pintar(); }).catch(() => {});
+}
+
+async function verAnio(a) {
+  capa.hidden = true;
+  if (a === E.actual.anio) a = null;
+  if (a && !E.otros[a]) {
+    avisar('Cargando ' + a + '…');
+    try { await traerAnio(a); } catch (e) { if (e.message !== 'clave') avisar('No pude leer ' + a); return; }
+  }
+  E.verAnio = a;
+  ponerVista();
+  E.mes = mesInicial();
+  E.lunes = null;
+  pintar();
+}
+
+const VISTAS_DE_OTRO_ANIO = ['inicio', 'gastos', 'anio'];
 
 const ruta = () => location.hash.slice(1) || 'inicio';
 const DE_LECTURA = ['inicio', 'gastos', 'pendientes', 'anio', 'tareas'];
@@ -161,6 +214,15 @@ function acumulado(m) {
   return porFecha.map(v => (suma += v));
 }
 
+// Lo mismo con los días de otro año (para comparar con el mismo mes del año anterior)
+function acumuladoDe(datos, m) {
+  const porFecha = new Array(new Date(datos.anio, m + 1, 0).getDate()).fill(0);
+  datos.dias.filter(d => Number(d.f.slice(5, 7)) - 1 === m)
+    .forEach(d => { porFecha[Number(d.f.slice(8)) - 1] += d.rec > 0 ? d.rec : 0; });
+  let suma = 0;
+  return porFecha.map(v => (suma += v));
+}
+
 // Hasta qué día contar: en el mes en curso, hoy (o el último día con datos si va por delante)
 function ultimoDia(m) {
   if (!enCurso(m)) return diasDelMes(m);
@@ -187,6 +249,19 @@ function avisoBanco() {
     : b.fallo ? 'No puedo leer el banco'
     : 'El permiso del banco caduca ' + (dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : 'en ' + dias + ' días');
   return `<a href="#ajustes" class="por-clasificar">${svg(ICONO.campana, 20)}<span><strong>${titulo}</strong><small>Toca para renovarlo</small></span>${svg(ICONO.adelante, 18)}</a>`;
+}
+
+// Procesos automáticos (TPV, banco, luz) que han fallado: salen en Inicio hasta que se arreglan
+function avisoAutomaticos() {
+  const lista = (E.actual && E.actual.alertas) || [];
+  if (!lista.length) return '';
+  return `<div class="por-clasificar" role="alert">${svg(ICONO.campana, 20)}<span><strong>Algo automático ha fallado</strong>${lista.map(a => `<small>${esc(a.que)}: ${esc(a.texto)}</small>`).join('')}</span></div>`;
+}
+
+// Al ver un año anterior: aviso fijo y vuelta al actual
+function franjaAnio() {
+  if (!E.datos.pasado) return '';
+  return `<div class="franja-anio"><span>Viendo ${anio()} · solo consulta</span><button class="mini" data-accion="ver-anio" data-anio="${E.actual.anio}">Volver a ${E.actual.anio}</button></div>`;
 }
 
 function avisoCargos() {
@@ -221,8 +296,10 @@ function poner(html) {
 }
 
 function elegirMes() {
+  const anios = [E.actual.anio, ...(E.actual.anios || [])];
   capa.innerHTML = `<div class="hoja-meses" role="dialog" aria-label="Elegir mes">
     <div class="fila"><h2>Mes de ${anio()}</h2><button class="redondo" data-accion="cerrar-capa" aria-label="Cerrar">${svg(ICONO.cerrar, 18)}</button></div>
+    ${anios.length > 1 ? `<div class="meses anios">${anios.map(a => `<button data-accion="ver-anio" data-anio="${a}" class="${a === anio() ? 'activo' : ''}">${a}</button>`).join('')}</div>` : ''}
     <div class="meses">${MESES.map((n, m) => `<button data-accion="mes" data-mes="${m}" class="${m === E.mes ? 'activo' : (hayDatos(m) || resumen(m).gastos ? '' : 'sin')}">${n}</button>`).join('')}</div>
   </div>`;
   capa.hidden = false;
@@ -390,6 +467,16 @@ function vInicio() {
       delta = `<span class="delta ${pct >= 0 ? 'sube' : 'baja'}">${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct)} % vs ${MES[m - 1]}</span>`;
     }
   }
+  let deltaAnio = ''; // mismo mes del año anterior: debajo de la cifra, para no quitarle sitio
+  const pasado = E.otros[anio() - 1];
+  if (pasado && r.total > 0) {
+    const previo = acumuladoDe(pasado, m);
+    const base = enCurso(m) ? previo[Math.min(ultimoDia(m), previo.length) - 1] : previo[previo.length - 1];
+    if (base > 0) {
+      const pct = Math.round((r.total - base) / base * 100);
+      deltaAnio = `<span class="delta ${pct >= 0 ? 'sube' : 'baja'}" style="align-self:flex-start;margin-top:4px">${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct)} % vs ${MES[m]} ${pasado.anio}</span>`;
+    }
+  }
 
   let pie;
   if (meta) {
@@ -419,11 +506,13 @@ function vInicio() {
         <a href="#tareas" class="redondo" aria-label="Tareas, ${avisos} avisos">${svg(ICONO.campana)}${avisos ? `<span class="chapa">${avisos}</span>` : ''}</a>
       </div>
     </header>
+    ${franjaAnio()}
+    ${avisoAutomaticos()}
     ${avisoCargos()}
 
     <section class="destacado">
       <div class="fila" style="align-items:flex-start">
-        <div style="display:flex;flex-direction:column"><span class="etiqueta">Ingresos de ${MESES[m].toLowerCase()}</span><span class="cifra grande">${eur(r.total)}</span></div>
+        <div style="display:flex;flex-direction:column"><span class="etiqueta">Ingresos de ${MESES[m].toLowerCase()}</span><span class="cifra grande">${eur(r.total)}</span>${deltaAnio}</div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px"><a href="#anio" class="mini">Ver año ›</a>${delta}</div>
       </div>
       <div class="par"><div><span>Neto</span><strong>${eur(r.neto)}</strong></div><div><span>Gastos</span><strong>${eur(r.gastos)}</strong></div></div>
@@ -486,6 +575,7 @@ function vGastos() {
   poner(`<div class="vista">
     <header><div><div class="marca">TAPPXI</div><h1>Gastos</h1></div>
       <button class="pildora" data-accion="elegir-mes">${MESES[m]} ${anio()} ▾</button></header>
+    ${franjaAnio()}
     ${avisoCargos()}
     <section class="destacado">
       <div style="display:flex;flex-direction:column"><span class="etiqueta">Gastos de ${MESES[m].toLowerCase()}</span><span class="cifra">${eur(r.gastos)}</span></div>
@@ -862,6 +952,7 @@ function vAnio() {
 
   poner(`<div class="vista amplia">
     ${cabeceraVolver('inicio', 'Año ' + anio())}
+    ${franjaAnio()}
     <section class="destacado">
       <div style="display:flex;flex-direction:column"><span class="etiqueta">Beneficio del año</span><span class="cifra" style="font-size:40px">${eur(total.i - total.g)}</span></div>
       <div class="anual" role="img" aria-label="Beneficio por mes. El mejor, ${MESES[mejor]}, con ${eur(meses[mejor].neto)}">
@@ -1108,6 +1199,12 @@ function pintar() {
   capa.hidden = true;
   if (!leer(K.clave)) return pantallaEntrada();
   if (!E.datos) return pantallaCarga();
+  if (E.verAnio && !VISTAS_DE_OTRO_ANIO.includes(ruta())) { // apuntar, escanear, pendientes…: siempre en el año actual
+    E.verAnio = null;
+    ponerVista();
+    E.mes = mesInicial();
+    E.lunes = null;
+  }
   (VISTAS[ruta()] || vInicio)();
 }
 
@@ -1137,8 +1234,9 @@ document.addEventListener('click', ev => {
   }
   else if (a === 'traer-tareas') ponerTareas(tareasDeLaOtraApp());
   else if (a === 'actualizar') actualizar().then(() => { avisar('Datos actualizados'); pintar(); }).catch(e => { if (e.message !== 'clave') avisar('No pude conectar'); });
-  else if (a === 'salir') { quitar(K.clave); quitar(K.datos); E.datos = null; E.mes = null; location.hash = 'inicio'; pintar(); }
+  else if (a === 'salir') { quitar(K.clave); quitar(K.datos); quitar(K.otros); E.datos = E.actual = null; E.otros = {}; E.verAnio = null; E.mes = null; location.hash = 'inicio'; pintar(); }
   else if (a === 'reintentar') { pantallaCarga(); refrescar().then(() => { if (E.datos) pintar(); }); }
+  else if (a === 'ver-anio') verAnio(Number(el.dataset.anio));
   else if (a === 'luz-dias') { E.luzDias = !E.luzDias; pintar(); }
   else if (a === 'banco-iniciar') iniciarBanco(el);
   else if (a === 'banco-conectar') conectarBanco(el);
@@ -1162,8 +1260,13 @@ document.addEventListener('visibilitychange', () => {
   if (leer(K.clave)) {
     try {
       const cache = leer(K.datos);
-      if (cache) { E.datos = JSON.parse(cache); E.mes = mesInicial(); }
-    } catch (e) { quitar(K.datos); E.datos = null; }
+      if (cache) {
+        E.actual = JSON.parse(cache);
+        try { E.otros = JSON.parse(leer(K.otros) || '{}') || {}; } catch (e) { E.otros = {}; }
+        ponerVista();
+        E.mes = mesInicial();
+      }
+    } catch (e) { quitar(K.datos); E.datos = E.actual = null; }
     pintar();
     refrescar();
   } else {
