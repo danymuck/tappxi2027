@@ -589,6 +589,20 @@ function bloqueLuz(L, LZ, m) {
       ${E.luzDias ? `<div class="luz-tabla">${filas}</div>` : ''}`;
 }
 
+// Luz del garaje: estimación del recibo que se cobra a final de este mes (consumo del 19 del mes anterior al 18 de este)
+function bloquePeriodos(LZ, m) {
+  const mes = anio() + '-' + dos(m + 1);
+  const p = LZ.periodos.find(x => x.hasta.slice(0, 7) === mes);
+  if (!p) return '';
+  const filas = p.dias.slice().reverse().map(([d, k, e]) =>
+    `<span>${DIAS[fecha(d).getDay()].slice(0, 3)} ${fechaCorta(d)}</span><span>${num(k || 0, 1)} kWh</span><b>${eur2(e)}</b>`).join('');
+  return `
+      <div class="par"><div><span>Estimado</span><strong>${eur2(p.total)}</strong></div><div><span>${fechaCorta(p.desde)} – ${fechaCorta(p.hasta)}</span><strong>${num(p.kwh)} kWh</strong></div></div>
+      ${LZ.fallo ? `<span class="sub aviso-luz">No he podido leer Datadis: ${esc(LZ.fallo)}</span>` : ''}
+      <button type="button" class="enlace-luz" data-accion="luz-dias">${E.luzDias ? 'Ocultar el día a día' : 'Ver el día a día'}</button>
+      ${E.luzDias ? `<div class="luz-tabla">${filas}</div>` : ''}`;
+}
+
 function vGastos() {
   const m = E.mes;
   const r = resumen(m);
@@ -621,7 +635,8 @@ function vGastos() {
         <div><small>€/100 km</small><strong>${r.km && luz ? num(luz / r.km * 100, 2) : '—'}</strong></div>
       </div>
       ${separadas ? `<div class="par"><div><span>En casa</span><strong>${eur2(parte(/casa/i))}</strong></div><div><span>Fuera</span><strong>${eur2(parte(/fuera/i))}</strong></div></div>` : ''}
-      ${L ? bloqueLuz(L, LZ, m) : (LZ ? '' : `<span class="sub">${separadas ? 'Los kWh' : 'Casa, fuera y kWh'}: cuando conectemos el cargador.</span>`)}
+      ${LZ && LZ.periodos ? bloquePeriodos(LZ, m)
+        : L ? bloqueLuz(L, LZ, m) : (LZ ? '' : `<span class="sub">${separadas ? 'Los kWh' : 'Casa, fuera y kWh'}: cuando conectemos el cargador.</span>`)}
     </section>
     <section class="tarjeta">
       <h2>Resto de gastos</h2>
