@@ -41,7 +41,7 @@ input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-ca
 const app = document.getElementById('app');
 const capa = document.getElementById('capa');
 // datos: lo que se ve; actual: la hoja de este año; otros: años anteriores (solo consulta); verAnio: el que se está viendo
-const E = { datos: null, actual: null, otros: {}, verAnio: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0, luzDias: false };
+const E = { datos: null, actual: null, otros: {}, verAnio: null, mes: null, lunes: null, camara: null, turno: 0, momento: 0, luzDias: false, pidiendo: 0, cambios: 0 };
 
 
 /* ═════════ Utilidades ═════════ */
@@ -135,8 +135,11 @@ async function llamar(accion, extra) {
 }
 
 async function actualizar() {
+  const cambios = E.cambios;
   const d = await llamar('datos');
   if (!d.ok) throw new Error(d.error || 'Error al leer la hoja');
+  // Pedida antes de guardar un ticket: trae datos viejos. La que se pide después del guardado trae los buenos
+  if (cambios !== E.cambios) return;
   const cambioDeAnio = E.actual && E.actual.anio !== d.anio;
   E.actual = d;
   E.momento = Date.now();
@@ -190,6 +193,7 @@ const ruta = () => location.hash.slice(1) || 'inicio';
 const DE_LECTURA = ['inicio', 'gastos', 'pendientes', 'anio', 'tareas'];
 
 async function refrescar() {
+  E.pidiendo++;
   try {
     await actualizar();
     if (DE_LECTURA.includes(ruta()) && !document.querySelector('#form-tarea:not([hidden])')) pintar();
@@ -197,6 +201,8 @@ async function refrescar() {
     if (e.message === 'clave') return;
     if (E.datos) avisar('Sin conexión: ves los últimos datos guardados');
     else pantallaError(e.message);
+  } finally {
+    E.pidiendo--;
   }
 }
 
@@ -988,6 +994,7 @@ function revisarTicket(d, imagen) {
 // Pone el ticket en los datos de la app al momento, sin esperar a la hoja
 function sumarDia(dia, datos) {
   if (!E.actual || !dia) return;
+  E.cambios++;
   const t = String(datos.tiempo).match(/(\d+)h\s*(\d+)m/);
   const nuevo = { rec: numeroDe(datos.importe), km: numeroDe(datos.kilometros), serv: Number(datos.servicios) || 0, min: t ? Number(t[1]) * 60 + Number(t[2]) : 0 };
   const hay = E.actual.dias.find(d => d.f === dia);
@@ -1359,7 +1366,8 @@ window.addEventListener('hashchange', pintar);
 
 // Al volver a la app, trae lo que haya cambiado (TPV de la noche, etc.)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && leer(K.clave) && Date.now() - E.momento > 60000) refrescar();
+  // si ya hay una lectura en marcha (por ejemplo, la de abrir la app), no se pide otra
+  if (!document.hidden && leer(K.clave) && !E.pidiendo && Date.now() - E.momento > 60000) refrescar();
 });
 
 (function arrancar() {
