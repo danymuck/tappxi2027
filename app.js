@@ -26,6 +26,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #guardado-pop strong{font-size:19px}
 #guardado-pop p{margin:0;font-size:14px;color:#CBBEEF}
 #guardado-pop button{margin-top:6px;min-height:46px;width:100%}
+.foto-marco:not(.ampliada) img{width:100%;height:max(100%,430px);max-width:none;max-height:none;object-fit:cover}
 </style>`);
 
 const app = document.getElementById('app');
@@ -882,7 +883,14 @@ function activarZoom() {
   };
   foto.addEventListener('click', ev => {
     const r = foto.getBoundingClientRect();
-    cambiar((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+    let x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+    if (!marco.classList.contains('ampliada') && foto.naturalWidth) { // sin ampliar, la foto rellena el hueco y no se ve entera
+      const k = Math.max(r.width / foto.naturalWidth, r.height / foto.naturalHeight);
+      const an = foto.naturalWidth * k, al = foto.naturalHeight * k;
+      x = (x * r.width - (r.width - an) / 2) / an;
+      y = (y * r.height - (r.height - al) / 2) / al;
+    }
+    cambiar(Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y)));
   });
   lupa.addEventListener('click', () => cambiar(0.5, 0.5));
   // al abrirse o cerrarse el teclado, deja centrado el ticket
