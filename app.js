@@ -35,7 +35,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #pregunta-pop .peligro{border:0;border-radius:18px;background:#B4233C;color:#fff;font-weight:800}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.fila-luz{align-items:flex-start}
+.fila-luz h2{line-height:24px;margin:0}
 .cifra-luz{display:flex;flex-direction:column;align-items:flex-end;gap:1px}
+.cifra-luz strong{line-height:24px}
 .desvio{font-size:11.5px;font-weight:700;color:var(--suave)}
 .foto-marco:not(.ampliada) img{width:100%;height:max(100%,430px);max-width:none;max-height:none;object-fit:cover}
 </style>`);
@@ -622,10 +625,13 @@ function vGastos() {
   // Arriba: hasta que llega el recibo de Bualá, lo estimado; cuando llega, lo cobrado y cuánto se desvió la estimación
   const P = LZ && LZ.periodos ? LZ.periodos.find(x => x.hasta.slice(0, 7) === anio() + '-' + dos(m + 1)) : null;
   const casa = parte(/casa/i);
-  const luzCoche = P && !casa ? luz + P.total : luz;
+  // En 2026 (Mi Taxi App) el recibo va dentro de Combustible: ahí no se suma la estimación, o contaría la luz dos veces
+  const conCombustible = parte(/combustible/i) > 0;
+  const sumaEstimado = P && !casa && !conCombustible;
+  const luzCoche = sumaEstimado ? luz + P.total : luz;
   const marcaLuz = !P ? '' : casa
     ? `<span class="desvio">${casa - P.total >= 0 ? '+' : '−'}${eur2(Math.abs(casa - P.total))} vs estimado</span>`
-    : '<span class="desvio">estimado</span>';
+    : sumaEstimado ? '<span class="desvio">estimado</span>' : '';
 
   poner(`<div class="vista">
     <header><div><div class="marca">TAPPXI</div><h1>Gastos</h1></div>
@@ -637,7 +643,7 @@ function vGastos() {
       <div class="par"><div><span>Luz</span><strong>${eur2(luz)}</strong></div><div><span>Resto</span><strong>${eur2(r.gastos - luz)}</strong></div></div>
     </section>
     <section class="tarjeta">
-      <div class="fila"><h2 style="display:flex;align-items:center;gap:7px"><span style="display:flex;color:var(--claro)">${svg(ICONO.rayo, 17)}</span>Electricidad del coche</h2><div class="cifra-luz"><strong style="font-size:18px;color:var(--claro)">${eur2(luzCoche)}</strong>${marcaLuz}</div></div>
+      <div class="fila fila-luz"><h2 style="display:flex;align-items:center;gap:7px"><span style="display:flex;color:var(--claro)">${svg(ICONO.rayo, 17)}</span>Electricidad del coche</h2><div class="cifra-luz"><strong style="font-size:18px;color:var(--claro)">${eur2(luzCoche)}</strong>${marcaLuz}</div></div>
       <div class="tres planas">
         <div><small>Kilómetros</small><strong>${num(r.km)}</strong></div>
         <div><small>kWh/100 km</small><strong>${kwh100}</strong></div>
