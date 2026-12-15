@@ -17,6 +17,15 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .franja-anio{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-radius:14px;border:1px solid rgba(180,155,255,0.35);background:rgba(124,58,237,0.16);font-size:13px;font-weight:700;color:#D6CCFF}
 .meses.anios{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
 .por-clasificar[role="alert"] small+small{margin-top:2px}
+.visor.ajustada{flex:none !important;min-height:0;margin-top:auto;aspect-ratio:var(--r);width:min(100%,340px,calc(56svh * var(--r)))}
+.visor.ajustada img{object-fit:cover}
+.leyendo-pie{margin-bottom:auto}
+#guardado-pop{position:fixed;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,0.55)}
+#guardado-pop>div{width:min(100%,320px);display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 20px;border-radius:22px;background:#1A1329;border:1px solid rgba(180,155,255,0.45);box-shadow:0 12px 40px rgba(0,0,0,0.6);text-align:center}
+#guardado-pop .ok{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(150deg,#C4A6FF,#7C3AED)}
+#guardado-pop strong{font-size:19px}
+#guardado-pop p{margin:0;font-size:14px;color:#CBBEEF}
+#guardado-pop button{margin-top:6px;min-height:46px;width:100%}
 </style>`);
 
 const app = document.getElementById('app');
@@ -74,7 +83,8 @@ const ICONO = {
   calendario: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   coche: '<path d="M5 17v-5l2-5h10l2 5v5zM5 12h14M10 4h4M7 17v2M17 17v2"/>',
   papelera: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
-  lupa: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'
+  lupa: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  hecho: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
 };
 
 let relojAviso;
@@ -817,14 +827,25 @@ function reducir(origen, ancho, alto) {
   return lienzo.toDataURL('image/jpeg', 0.85);
 }
 
+// Ancho entre alto de la foto, para que el marco tenga su misma forma
+async function proporcion(src) {
+  const img = new Image();
+  img.src = src;
+  try { await img.decode(); } catch (e) { return 0; }
+  return img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0;
+}
+
 async function leerFoto(imagen) {
   pararCamara();
   const turno = ++E.turno;
+  const r0 = await proporcion(imagen);
+  if (turno !== E.turno) return;
+  const ajuste = r0 ? ` ajustada" style="--r:${r0.toFixed(4)}` : '';
   poner(`<div class="vista amplia" style="gap:14px">
     ${cabeceraEscaner('Leyendo…')}
-    <div class="visor">${esquinas}<img alt="Foto del ticket" src="${imagen}"></div>
+    <div class="visor${ajuste}">${esquinas}<img alt="Foto del ticket" src="${imagen}"></div>
     <div class="girando" role="status" aria-label="Leyendo el ticket"></div>
-    <p class="centrado">Leyendo el ticket…</p>
+    <p class="centrado${r0 ? ' leyendo-pie' : ''}">Leyendo el ticket…</p>
   </div>`);
   let r;
   try {
@@ -881,11 +902,11 @@ function revisarTicket(d, imagen) {
     </div>
     <div class="campos2">
       ${campo('t-fecha', 'Fecha', d.fecha, 'inputmode="numeric"')}
-      ${campo('t-importe', 'Importe (€)', String(d.importe || '').replace(/\s*€/, ''), 'inputmode="decimal"')}
+      ${campo('t-serv', 'Servicios', d.servicios, 'inputmode="numeric"')}
     </div>
     <div class="campos3">
+      ${campo('t-importe', 'Importe (€)', String(d.importe || '').replace(/\s*€/, ''), 'inputmode="decimal"')}
       ${campo('t-km', 'Kilómetros', d.kilometros, 'inputmode="decimal"')}
-      ${campo('t-serv', 'Servicios', d.servicios, 'inputmode="numeric"')}
       ${campo('t-tiempo', 'Tiempo (h:min)', horas ? horas[1] + ':' + dos(horas[2]) : '')}
     </div>
     <div class="acciones">
@@ -924,21 +945,46 @@ function revisarTicket(d, imagen) {
     if (r.repetido) return resultadoEscaner('Ticket repetido', 'Este ticket ya está guardado. No se ha vuelto a apuntar.');
     if (!r.ok) { boton.disabled = false; return avisar(r.error); }
 
-    actualizar().catch(() => {});
     const delTicket = datos.fecha.split('/').reverse().join('-');
     const notas = [];
     if (r.dia !== delTicket) notas.push('El ticket es del ' + fechaLarga(delTicket) + ' (domingo), así que va a un día libre.');
     if (r.anteriorMovidoA) notas.push('El cierre que ya había ese día ha pasado al ' + fechaLarga(r.anteriorMovidoA) + '.');
     if (r.foto === false) notas.push('No se pudo guardar la foto en Drive; el ticket sí está guardado.');
-    poner(`<div class="vista amplia">
-      ${cabeceraEscaner('Guardado')}
-      <section class="destacado"><span class="etiqueta">${mayus(fechaLarga(r.dia))}</span><span class="cifra">${eur2(numeroDe(datos.importe))}</span></section>
-      ${notas.map(n => `<p class="centrado">${n}</p>`).join('')}
-      <div class="empuja"></div>
-      <button class="principal" data-accion="reescanear">${svg(ICONO.camara, 20)}Otro ticket</button>
-      <a class="secundario" href="#inicio">Ir a Inicio</a>
-    </div>`);
+    sumarDia(r.dia, datos);
+    history.replaceState(null, '', '#inicio'); // sin volver al escáner con «atrás»
+    pintar();
+    mostrarGuardado(notas);
+    refrescar(); // trae la hoja tal como ha quedado y vuelve a pintar
   });
+}
+
+// Pone el ticket en los datos de la app al momento, sin esperar a la hoja
+function sumarDia(dia, datos) {
+  if (!E.actual || !dia) return;
+  const t = String(datos.tiempo).match(/(\d+)h\s*(\d+)m/);
+  const nuevo = { rec: numeroDe(datos.importe), km: numeroDe(datos.kilometros), serv: Number(datos.servicios) || 0, min: t ? Number(t[1]) * 60 + Number(t[2]) : 0 };
+  const hay = E.actual.dias.find(d => d.f === dia);
+  if (hay) Object.assign(hay, nuevo);
+  else E.actual.dias.push(Object.assign({ f: dia, tpv: 0, pend: 0 }, nuevo));
+  E.verAnio = null;
+  ponerVista();
+}
+
+// Aviso en el centro: se quita solo; si hay algo que leer, con botón
+function mostrarGuardado(notas) {
+  const viejo = document.getElementById('guardado-pop');
+  if (viejo) viejo.remove();
+  const pop = document.createElement('div');
+  pop.id = 'guardado-pop';
+  pop.setAttribute('role', 'alertdialog');
+  pop.setAttribute('aria-label', 'Ticket guardado');
+  pop.innerHTML = `<div><span class="ok">${svg(ICONO.hecho, 28)}</span><strong>Ticket guardado</strong>
+    ${notas.map(n => `<p>${esc(n)}</p>`).join('')}
+    ${notas.length ? '<button class="principal" type="button">Vale</button>' : ''}</div>`;
+  document.body.appendChild(pop);
+  const cerrar = () => pop.remove();
+  pop.addEventListener('click', ev => { if (ev.target === pop || ev.target.closest('button')) cerrar(); });
+  if (!notas.length) setTimeout(cerrar, 1600);
 }
 
 
