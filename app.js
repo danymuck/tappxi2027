@@ -1237,7 +1237,6 @@ function vAjustes() {
     <button class="secundario" type="button" data-accion="actualizar">Actualizar datos ahora</button>
     ${cuando ? `<p class="centrado sub">Última lectura de la hoja: ${dos(cuando.getHours())}:${dos(cuando.getMinutes())}</p>` : ''}
     <button class="secundario" type="button" data-accion="salir">Olvidar la contraseña en este móvil</button>
-    <a class="secundario" href="#vibraciones">Probar vibraciones (temporal)</a>
   </form>`);
   document.getElementById('form-ajustes').addEventListener('submit', ev => {
     ev.preventDefault();
@@ -1252,26 +1251,6 @@ function vAjustes() {
     conectarBanco(document.querySelector('[data-accion="banco-conectar"]'));
   });
 }
-
-
-// ▼▼▼ TEMPORAL 15/12: pantalla para probar las vibraciones (se quita cuando Dani dé el OK) ▼▼▼
-function vVibraciones() {
-  const filas = [['foto', 'Al hacer la foto del ticket', 'Un toque corto'],
-    ['guardado', 'Al guardar el ticket', 'Dos toques suaves'],
-    ['borrar', 'Al pulsar «Borrar»', 'Un toque más firme'],
-    ['error', 'Cuando algo falla', 'Tres toques seguidos']];
-  poner(`<div class="vista amplia" id="prueba-vibra">
-    ${cabeceraVolver('ajustes', 'Probar vibraciones', 'Pantalla temporal')}
-    ${navigator.vibrate ? '' : '<div class="aviso-caja" role="alert"><strong>Este navegador no puede vibrar</strong><span>En el móvil Android, con Chrome, sí.</span></div>'}
-    ${filas.map(([k, cuando, como]) => `<button type="button" class="secundario" data-vibra="${k}" style="flex-direction:column;gap:2px;min-height:64px">
-      <strong>${cuando}</strong><span class="sub">${como}</span></button>`).join('')}
-  </div>`);
-  document.getElementById('prueba-vibra').addEventListener('click', ev => {
-    const b = ev.target.closest('[data-vibra]');
-    if (b) vibrar(b.dataset.vibra);
-  });
-}
-// ▲▲▲ FIN TEMPORAL ▲▲▲
 
 
 /* ═════════ Entrada y arranque ═════════ */
@@ -1313,8 +1292,7 @@ function pantallaError(detalle) {
   app.innerHTML = `<div class="vista entrada"><div class="aviso-caja" role="alert"><strong>No pude leer la hoja</strong><span>${esc(detalle)}</span></div><button class="principal" data-accion="reintentar">Reintentar</button></div>`;
 }
 
-const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes, clasificar: vClasificar,
-  vibraciones: vVibraciones }; // TEMPORAL: prueba de vibraciones
+const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes, clasificar: vClasificar };
 
 function pintar() {
   E.turno++;
