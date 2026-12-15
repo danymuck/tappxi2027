@@ -26,6 +26,13 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #guardado-pop strong{font-size:19px}
 #guardado-pop p{margin:0;font-size:14px;color:#CBBEEF}
 #guardado-pop button{margin-top:6px;min-height:46px;width:100%}
+#pregunta-pop{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,0.6)}
+#pregunta-pop>div{width:min(100%,340px);display:flex;flex-direction:column;gap:8px;padding:22px 20px 18px;border-radius:22px;background:#1A1329;border:1px solid rgba(180,155,255,0.45);box-shadow:0 12px 40px rgba(0,0,0,0.6);text-align:center}
+#pregunta-pop strong{font-size:18px}
+#pregunta-pop p{margin:0;font-size:14px;color:#CBBEEF}
+#pregunta-pop .botones{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#pregunta-pop .botones button{min-height:48px;font-size:15px}
+#pregunta-pop .peligro{border:0;border-radius:18px;background:#B4233C;color:#fff;font-weight:800}
 .foto-marco:not(.ampliada) img{width:100%;height:max(100%,430px);max-width:none;max-height:none;object-fit:cover}
 </style>`);
 
@@ -978,6 +985,33 @@ function sumarDia(dia, datos) {
   ponerVista();
 }
 
+// Pregunta con el aspecto de la app (en vez de la ventana del navegador). Devuelve true si se acepta
+function preguntar(titulo, detalle, siTexto) {
+  return new Promise(responder => {
+    const viejo = document.getElementById('pregunta-pop');
+    if (viejo) viejo.remove();
+    const pop = document.createElement('div');
+    pop.id = 'pregunta-pop';
+    pop.setAttribute('role', 'alertdialog');
+    pop.setAttribute('aria-modal', 'true');
+    pop.setAttribute('aria-label', titulo);
+    pop.innerHTML = `<div><strong>${esc(titulo)}</strong>${detalle ? `<p>${esc(detalle)}</p>` : ''}
+      <div class="botones"><button type="button" class="secundario" data-r="no">Cancelar</button>
+      <button type="button" class="peligro" data-r="si">${esc(siTexto)}</button></div></div>`;
+    const cerrar = si => { pop.remove(); document.removeEventListener('keydown', tecla); responder(si); };
+    const tecla = ev => { if (ev.key === 'Escape') cerrar(false); };
+    pop.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (ev.target === pop) return cerrar(false);
+      const b = ev.target.closest('button[data-r]');
+      if (b) cerrar(b.dataset.r === 'si');
+    });
+    document.addEventListener('keydown', tecla);
+    document.body.appendChild(pop);
+    pop.querySelector('[data-r="no"]').focus();
+  });
+}
+
 // Aviso en el centro: se quita solo; si hay algo que leer, con botón
 function mostrarGuardado(notas) {
   const viejo = document.getElementById('guardado-pop');
@@ -1285,7 +1319,11 @@ document.addEventListener('click', ev => {
     document.getElementById('n-nombre').focus();
   }
   else if (a === 'borrar-tarea') {
-    if (confirm('¿Borrar esta tarea?')) ponerTareas(E.datos.tareas.filter(t => String(t.id) !== el.dataset.id));
+    const id = el.dataset.id;
+    const t = E.datos.tareas.find(x => String(x.id) === id);
+    preguntar('¿Borrar esta tarea?', t ? t.nombre : '', 'Borrar').then(si => {
+      if (si) ponerTareas(E.datos.tareas.filter(x => String(x.id) !== id));
+    });
   }
   else if (a === 'traer-tareas') ponerTareas(tareasDeLaOtraApp());
   else if (a === 'actualizar') actualizar().then(() => { avisar('Datos actualizados'); pintar(); }).catch(e => { if (e.message !== 'clave') avisar('No pude conectar'); });
