@@ -33,6 +33,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #pregunta-pop .botones{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 #pregunta-pop .botones button{min-height:48px;font-size:15px}
 #pregunta-pop .peligro{border:0;border-radius:18px;background:#B4233C;color:#fff;font-weight:800}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .foto-marco:not(.ampliada) img{width:100%;height:max(100%,430px);max-width:none;max-height:none;object-fit:cover}
 </style>`);
 
@@ -94,6 +96,12 @@ const ICONO = {
   lupa: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   hecho: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
 };
+
+// Vibraciones: solo en momentos con significado (en Android; donde no se puede, no hace nada)
+const VIBRA = { foto: [25], guardado: [35, 70, 35], borrar: [60], error: [90, 60, 90, 60, 90] };
+function vibrar(tipo) {
+  try { if (navigator.vibrate) navigator.vibrate(VIBRA[tipo]); } catch (e) { /* sin vibración */ }
+}
 
 let relojAviso;
 function avisar(texto) {
@@ -765,10 +773,11 @@ function vNuevo() {
     const turno = E.turno;
     try {
       const r = await llamar('nuevoServicio', { fecha: c.fecha, importe: cantidad });
-      if (!r.ok) { boton.disabled = false; return avisar(r.error); }
+      if (!r.ok) { boton.disabled = false; vibrar('error'); return avisar(r.error); }
     } catch (e) {
       if (e.message === 'clave') return;
       boton.disabled = false;
+      vibrar('error');
       return avisar('Falló la conexión. Mira en Pendientes si se guardó antes de repetirlo.');
     }
     actualizar().catch(() => {});
@@ -868,6 +877,7 @@ async function leerFoto(imagen) {
 }
 
 function resultadoEscaner(titulo, detalle) {
+  vibrar('error');
   poner(`<div class="vista amplia">
     ${cabeceraEscaner('Escanear ticket')}
     <div class="aviso-caja" role="alert"><strong>${esc(titulo)}</strong><span>${esc(detalle)}</span></div>
@@ -954,17 +964,19 @@ function revisarTicket(d, imagen) {
     } catch (e) {
       if (e.message === 'clave') return;
       boton.disabled = false;
+      vibrar('error');
       return avisar('Falló la conexión. Vuelve a pulsar: si ya estaba guardado, te avisará.');
     }
     if (turno !== E.turno) return;
     if (r.repetido) return resultadoEscaner('Ticket repetido', 'Este ticket ya está guardado. No se ha vuelto a apuntar.');
-    if (!r.ok) { boton.disabled = false; return avisar(r.error); }
+    if (!r.ok) { boton.disabled = false; vibrar('error'); return avisar(r.error); }
 
     const delTicket = datos.fecha.split('/').reverse().join('-');
     const notas = [];
     if (r.dia !== delTicket) notas.push('El ticket es del ' + fechaLarga(delTicket) + ' (domingo), así que va a un día libre.');
     if (r.anteriorMovidoA) notas.push('El cierre que ya había ese día ha pasado al ' + fechaLarga(r.anteriorMovidoA) + '.');
     if (r.foto === false) notas.push('No se pudo guardar la foto en Drive; el ticket sí está guardado.');
+    vibrar('guardado');
     sumarDia(r.dia, datos);
     history.replaceState(null, '', '#inicio'); // sin volver al escáner con «atrás»
     pintar();
@@ -1225,6 +1237,7 @@ function vAjustes() {
     <button class="secundario" type="button" data-accion="actualizar">Actualizar datos ahora</button>
     ${cuando ? `<p class="centrado sub">Última lectura de la hoja: ${dos(cuando.getHours())}:${dos(cuando.getMinutes())}</p>` : ''}
     <button class="secundario" type="button" data-accion="salir">Olvidar la contraseña en este móvil</button>
+    <a class="secundario" href="#vibraciones">Probar vibraciones (temporal)</a>
   </form>`);
   document.getElementById('form-ajustes').addEventListener('submit', ev => {
     ev.preventDefault();
@@ -1239,6 +1252,26 @@ function vAjustes() {
     conectarBanco(document.querySelector('[data-accion="banco-conectar"]'));
   });
 }
+
+
+// ▼▼▼ TEMPORAL 15/12: pantalla para probar las vibraciones (se quita cuando Dani dé el OK) ▼▼▼
+function vVibraciones() {
+  const filas = [['foto', 'Al hacer la foto del ticket', 'Un toque corto'],
+    ['guardado', 'Al guardar el ticket', 'Dos toques suaves'],
+    ['borrar', 'Al pulsar «Borrar»', 'Un toque más firme'],
+    ['error', 'Cuando algo falla', 'Tres toques seguidos']];
+  poner(`<div class="vista amplia" id="prueba-vibra">
+    ${cabeceraVolver('ajustes', 'Probar vibraciones', 'Pantalla temporal')}
+    ${navigator.vibrate ? '' : '<div class="aviso-caja" role="alert"><strong>Este navegador no puede vibrar</strong><span>En el móvil Android, con Chrome, sí.</span></div>'}
+    ${filas.map(([k, cuando, como]) => `<button type="button" class="secundario" data-vibra="${k}" style="flex-direction:column;gap:2px;min-height:64px">
+      <strong>${cuando}</strong><span class="sub">${como}</span></button>`).join('')}
+  </div>`);
+  document.getElementById('prueba-vibra').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-vibra]');
+    if (b) vibrar(b.dataset.vibra);
+  });
+}
+// ▲▲▲ FIN TEMPORAL ▲▲▲
 
 
 /* ═════════ Entrada y arranque ═════════ */
@@ -1280,7 +1313,8 @@ function pantallaError(detalle) {
   app.innerHTML = `<div class="vista entrada"><div class="aviso-caja" role="alert"><strong>No pude leer la hoja</strong><span>${esc(detalle)}</span></div><button class="principal" data-accion="reintentar">Reintentar</button></div>`;
 }
 
-const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes, clasificar: vClasificar };
+const VISTAS = { inicio: vInicio, gastos: vGastos, pendientes: vPendientes, nuevo: vNuevo, escanear: vEscanear, anio: vAnio, tareas: vTareas, ajustes: vAjustes, clasificar: vClasificar,
+  vibraciones: vVibraciones }; // TEMPORAL: prueba de vibraciones
 
 function pintar() {
   E.turno++;
@@ -1309,7 +1343,7 @@ document.addEventListener('click', ev => {
   else if (a === 'pagar') marcarPagado(el.dataset.mes);
   else if (a === 'disparar') {
     const video = document.getElementById('video');
-    if (E.camara && video.videoWidth) leerFoto(reducir(video, video.videoWidth, video.videoHeight));
+    if (E.camara && video.videoWidth) { vibrar('foto'); leerFoto(reducir(video, video.videoWidth, video.videoHeight)); }
     else document.getElementById('galeria').click();
   }
   else if (a === 'reescanear') pintar();
@@ -1322,6 +1356,7 @@ document.addEventListener('click', ev => {
     const id = el.dataset.id;
     const t = E.datos.tareas.find(x => String(x.id) === id);
     preguntar('¿Borrar esta tarea?', t ? t.nombre : '', 'Borrar').then(si => {
+      if (si) vibrar('borrar');
       if (si) ponerTareas(E.datos.tareas.filter(x => String(x.id) !== id));
     });
   }
