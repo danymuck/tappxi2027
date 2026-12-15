@@ -35,6 +35,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #pregunta-pop .peligro{border:0;border-radius:18px;background:#B4233C;color:#fff;font-weight:800}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.cifra-luz{display:flex;flex-direction:column;align-items:flex-end;gap:1px}
+.desvio{font-size:11.5px;font-weight:700;color:var(--suave)}
 .foto-marco:not(.ampliada) img{width:100%;height:max(100%,430px);max-width:none;max-height:none;object-fit:cover}
 </style>`);
 
@@ -597,7 +599,7 @@ function bloquePeriodos(LZ, m) {
   const filas = p.dias.slice().reverse().map(([d, k, e]) =>
     `<span>${DIAS[fecha(d).getDay()].slice(0, 3)} ${fechaCorta(d)}</span><span>${num(k || 0, 1)} kWh</span><b>${eur2(e)}</b>`).join('');
   return `
-      <div class="par"><div><span>Estimado</span><strong>${eur2(p.total)}</strong></div><div><span>${fechaCorta(p.desde)} – ${fechaCorta(p.hasta)}</span><strong>${num(p.kwh)} kWh</strong></div></div>
+      <div class="par"><div><span>Estimado</span><strong>${eur2(p.total)}</strong></div><div><span>Garaje</span><strong>${num(p.kwh)} kWh</strong></div></div>
       ${LZ.fallo ? `<span class="sub aviso-luz">No he podido leer Datadis: ${esc(LZ.fallo)}</span>` : ''}
       <button type="button" class="enlace-luz" data-accion="luz-dias">${E.luzDias ? 'Ocultar el día a día' : 'Ver el día a día'}</button>
       ${E.luzDias ? `<div class="luz-tabla">${filas}</div>` : ''}`;
@@ -617,6 +619,13 @@ function vGastos() {
   const LZ = E.datos.luz || null;
   const L = LZ && LZ.meses ? LZ.meses[anio() + '-' + String(m + 1).padStart(2, '0')] : null;
   const kwh100 = L && r.km && L.kwh && !L.sinLectura ? num(L.kwh / r.km * 100, 1) : '—';
+  // Arriba: hasta que llega el recibo de Bualá, lo estimado; cuando llega, lo cobrado y cuánto se desvió la estimación
+  const P = LZ && LZ.periodos ? LZ.periodos.find(x => x.hasta.slice(0, 7) === anio() + '-' + dos(m + 1)) : null;
+  const casa = parte(/casa/i);
+  const luzCoche = P && !casa ? luz + P.total : luz;
+  const marcaLuz = !P ? '' : casa
+    ? `<span class="desvio">${casa - P.total >= 0 ? '+' : '−'}${eur2(Math.abs(casa - P.total))} vs estimado</span>`
+    : '<span class="desvio">estimado</span>';
 
   poner(`<div class="vista">
     <header><div><div class="marca">TAPPXI</div><h1>Gastos</h1></div>
@@ -628,11 +637,11 @@ function vGastos() {
       <div class="par"><div><span>Luz</span><strong>${eur2(luz)}</strong></div><div><span>Resto</span><strong>${eur2(r.gastos - luz)}</strong></div></div>
     </section>
     <section class="tarjeta">
-      <div class="fila"><h2 style="display:flex;align-items:center;gap:7px"><span style="display:flex;color:var(--claro)">${svg(ICONO.rayo, 17)}</span>Electricidad del coche</h2><strong style="font-size:18px;color:var(--claro)">${eur2(luz)}</strong></div>
+      <div class="fila"><h2 style="display:flex;align-items:center;gap:7px"><span style="display:flex;color:var(--claro)">${svg(ICONO.rayo, 17)}</span>Electricidad del coche</h2><div class="cifra-luz"><strong style="font-size:18px;color:var(--claro)">${eur2(luzCoche)}</strong>${marcaLuz}</div></div>
       <div class="tres planas">
         <div><small>Kilómetros</small><strong>${num(r.km)}</strong></div>
         <div><small>kWh/100 km</small><strong>${kwh100}</strong></div>
-        <div><small>€/100 km</small><strong>${r.km && luz ? num(luz / r.km * 100, 2) : '—'}</strong></div>
+        <div><small>€/100 km</small><strong>${r.km && luzCoche ? num(luzCoche / r.km * 100, 2) : '—'}</strong></div>
       </div>
       ${separadas ? `<div class="par"><div><span>En casa</span><strong>${eur2(parte(/casa/i))}</strong></div><div><span>Fuera</span><strong>${eur2(parte(/fuera/i))}</strong></div></div>` : ''}
       ${LZ && LZ.periodos ? bloquePeriodos(LZ, m)
