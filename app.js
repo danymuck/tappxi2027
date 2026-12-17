@@ -390,6 +390,17 @@ function tarta(parteTPV, hayTotal) {
   return `<svg role="img" aria-label="${etiqueta}" width="148" height="94" viewBox="0 0 164 104" style="flex:none">${defs}${cuerpo}</svg>`;
 }
 
+// Días que quedan por trabajar este mes: libras los domingos. Si hoy aún no hay ticket, hoy también cuenta
+function diasPorTrabajar(m) {
+  const h = hoy();
+  const conTicketHoy = filasDelMes(m).some(d => d.rec > 0 && Number(d.f.slice(8)) === h.getDate());
+  let quedan = 0;
+  for (let dia = h.getDate() + (conTicketHoy ? 1 : 0); dia <= diasDelMes(m); dia++) {
+    if (new Date(h.getFullYear(), h.getMonth(), dia).getDay() !== 0) quedan++;
+  }
+  return quedan;
+}
+
 function ritmo(m, r) {
   const ancho = Math.max(260, Math.min(app.clientWidth || 390, 480) - 62);
   const alto = 84, base = 80, techo = 8;
@@ -399,7 +410,8 @@ function ritmo(m, r) {
   const previo = m > 0 && hayDatos(m - 1) ? acumulado(m - 1) : null;
   const meta = objetivo();
   const llevado = actual[hasta - 1] || 0;
-  const prevision = enCurso(m) && hoy().getDate() >= 5 && r.total > 0 ? r.total / hasta * n : 0;
+  // Cierre previsto: lo que llevas + la media de los días trabajados por los días que quedan (a partir de 3 días trabajados)
+  const prevision = enCurso(m) && r.dias >= 3 ? r.total + r.porDia * diasPorTrabajar(m) : 0;
   const max = Math.max(llevado, previo ? previo[previo.length - 1] : 0, meta, prevision, 1);
   const x = i => (4 + i * (ancho - 8) / (n - 1)).toFixed(1);
   const y = v => (base - v / max * (base - techo)).toFixed(1);
