@@ -6,7 +6,7 @@ const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 // Claves propias: las de la app actual (mismo dominio) solo se leen, nunca se cambian
-const K = { clave: 'tappxi27_clave', datos: 'tappxi27_datos', wa: 'tappxi27_wa', objetivo: 'tappxi27_objetivo', otros: 'tappxi27_otros' };
+const K = { clave: 'tappxi27_clave', datos: 'tappxi27_datos', wa: 'tappxi27_wa', objetivo: 'tappxi27_objetivo', otros: 'tappxi27_otros', fotos: 'tappxi27_fotos' };
 
 const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* modo privado */ } };
@@ -965,6 +965,7 @@ function activarZoom() {
 }
 
 function revisarTicket(d, imagen) {
+  let falloAlGuardar = false; // un intento sin respuesta: pudo guardarse igualmente
   const horas = String(d.tiempo || '').match(/(\d+)h\s*(\d+)m/);
   const campo = (id, texto, valor, extra = '') => `<label class="campo">${texto}<input id="${id}" value="${esc(valor)}" ${extra}></label>`;
   poner(`<form class="vista amplia revisar" id="form-ticket" autocomplete="off" novalidate>
@@ -1006,20 +1007,26 @@ function revisarTicket(d, imagen) {
     const boton = form.querySelector('button[type="submit"]');
     boton.disabled = true;
     const turno = E.turno;
+    const delTicket = datos.fecha.split('/').reverse().join('-');
     let r;
     try {
-      r = await llamar('guardarTicket', { datos, image: imagen }); // la foto se guarda en Drive solo ahora
+      r = await llamar('guardarTicket', { datos }); // solo los números: la foto va después, aparte
     } catch (e) {
       if (e.message === 'clave') return;
+      falloAlGuardar = true;
       boton.disabled = false;
       vibrar('error');
       return avisar('Falló la conexión. Vuelve a pulsar: si ya estaba guardado, te avisará.');
     }
     if (turno !== E.turno) return;
-    if (r.repetido) return resultadoEscaner('Ticket repetido', 'Este ticket ya está guardado. No se ha vuelto a apuntar.');
+    if (r.repetido) {
+      // Si el intento anterior sí llegó a guardarse (se cortó la respuesta), su foto aún no se ha mandado
+      if (falloAlGuardar) { ponerFotoEnCola(delTicket, imagen); enviarFotos(); }
+      return resultadoEscaner('Ticket repetido', 'Este ticket ya está guardado. No se ha vuelto a apuntar.');
+    }
     if (!r.ok) { boton.disabled = false; vibrar('error'); return avisar(r.error); }
+    ponerFotoEnCola(delTicket, imagen);
 
-    const delTicket = datos.fecha.split('/').reverse().join('-');
     const notas = [];
     if (r.dia !== delTicket) notas.push('El ticket es del ' + fechaLarga(delTicket) + ' (domingo), así que va a un día libre.');
     if (r.anteriorMovidoA) notas.push('El cierre que ya había ese día ha pasado al ' + fechaLarga(r.anteriorMovidoA) + '.');
@@ -1030,7 +1037,64 @@ function revisarTicket(d, imagen) {
     pintar();
     mostrarGuardado(notas);
     refrescar(); // trae la hoja tal como ha quedado y vuelve a pintar
+    enviarFotos(); // la foto, en segundo plano
   });
+}
+
+/* Fotos de tickets ya guardados que faltan por subir a Drive. Se quedan en el móvil
+   hasta que Drive confirma que las tiene; si falla, se reintenta al volver a abrir la app */
+const fotosPendientes = () => { try { return JSON.parse(leer(K.fotos) || '[]') || []; } catch (e) { return []; } };
+let fotosEnMemoria = null; // por si el móvil no deja guardarlas
+
+function guardarCola(cola) {
+  fotosEnMemoria = cola;
+  if (!cola.length) return quitar(K.fotos);
+  try { localStorage.setItem(K.fotos, JSON.stringify(cola)); } catch (e) { quitar(K.fotos); /* sin sitio: quedan en memoria mientras la app siga abierta */ }
+}
+
+function leerCola() {
+  const cola = fotosPendientes();
+  return cola.length ? cola : (fotosEnMemoria || []);
+}
+
+function ponerFotoEnCola(dia, imagen) {
+  if (!imagen) return;
+  const cola = leerCola();
+  cola.push({ id: 'f' + Date.now() + Math.random().toString(36).slice(2, 7), dia, image: imagen, intentos: 0 });
+  guardarCola(cola.slice(-10));
+}
+
+let enviandoFotos = false;
+async function enviarFotos() {
+  if (enviandoFotos || !leer(K.clave)) return;
+  enviandoFotos = true;
+  try {
+    while (leerCola().length) {
+      const foto = leerCola()[0];
+      let r;
+      try {
+        r = await llamar('guardarFoto', { id: foto.id, dia: foto.dia, image: foto.image });
+      } catch (e) {
+        if (e.message !== 'clave') avisar('La foto del ticket no se ha subido aún. Se reintentará sola.');
+        return;
+      }
+      const cola = leerCola();
+      const i = cola.findIndex(f => f.id === foto.id);
+      if (r.ok) { if (i !== -1) cola.splice(i, 1); guardarCola(cola); continue; }
+      // Error de Drive o del programa: se reintenta más tarde; tras muchos intentos se deja
+      if (i !== -1 && ++cola[i].intentos >= 8) {
+        cola.splice(i, 1);
+        guardarCola(cola);
+        avisar('No se pudo subir la foto del ticket del ' + fechaLarga(foto.dia) + '. El ticket sí está guardado.');
+        continue;
+      }
+      guardarCola(cola);
+      avisar('La foto del ticket no se ha subido aún. Se reintentará sola.');
+      return;
+    }
+  } finally {
+    enviandoFotos = false;
+  }
 }
 
 // Pone el ticket en los datos de la app al momento, sin esperar a la hoja
@@ -1410,6 +1474,7 @@ window.addEventListener('hashchange', pintar);
 document.addEventListener('visibilitychange', () => {
   // si ya hay una lectura en marcha (por ejemplo, la de abrir la app), no se pide otra
   if (!document.hidden && leer(K.clave) && !E.pidiendo && Date.now() - E.momento > 60000) refrescar();
+  if (!document.hidden) enviarFotos();
 });
 
 (function arrancar() {
@@ -1425,6 +1490,7 @@ document.addEventListener('visibilitychange', () => {
     } catch (e) { quitar(K.datos); E.datos = E.actual = null; }
     pintar();
     refrescar();
+    enviarFotos();
   } else {
     pintar();
   }
